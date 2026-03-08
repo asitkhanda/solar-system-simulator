@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 export type CameraMode = 'free-fly' | 'target-lock' | 'overview';
-export type BodyTarget = 'earth' | 'moon' | 'sun' | null;
+export type BodyTarget = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | null;
 
 interface CameraState {
   mode: CameraMode;

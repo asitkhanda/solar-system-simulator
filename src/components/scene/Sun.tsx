@@ -1,0 +1,94 @@
+import { useRef, useMemo } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { useTexture, Sphere } from '@react-three/drei';
+import * as THREE from 'three';
+import { BODY_DATA } from '../../lib/constants';
+import { radius_to_scene } from '../../lib/coordinates';
+import { useSimulationStore } from '../../store/simulationStore';
+import { useCameraStore } from '../../store/cameraStore';
+import { useUIStore } from '../../store/uiStore';
+
+interface SunProps {
+  position: THREE.Vector3;
+}
+
+export function Sun({ position }: SunProps) {
+  const { scaleMode } = useSimulationStore();
+  const { focusBody } = useCameraStore();
+  const { setSelectedBody } = useUIStore();
+
+  const timeRef = useRef(0);
+
+  const radius = radius_to_scene(BODY_DATA.SUN.radius, scaleMode);
+  const coronaRadius = radius * 1.18;
+
+  const sunTex = useTexture('/textures/sun/albedo-2k.jpg');
+
+  // Pulsing animated corona with warm golden color
+  const coronaMaterial = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0.0 } },
+    vertexShader: `
+      varying vec3 vNormal;
+      void main() {
+        vNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec3 vNormal;
+      void main() {
+        float pulse = 0.8 + 0.2 * sin(uTime * 1.2) * cos(uTime * 0.7);
+        float intensity = pow(0.72 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 2.5) * pulse;
+        intensity = clamp(intensity, 0.0, 1.0);
+        // Inner: bright yellow-white; outer: orange fade
+        vec3 innerColor = vec3(1.0, 0.95, 0.6);
+        vec3 outerColor = vec3(1.0, 0.4, 0.05);
+        gl_FragColor = vec4(mix(outerColor, innerColor, intensity) * intensity, intensity);
+      }
+    `,
+    blending: THREE.AdditiveBlending,
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+  }), []);
+
+  useFrame((_, delta) => {
+    timeRef.current += delta;
+    coronaMaterial.uniforms.uTime.value = timeRef.current;
+  });
+
+  const handleClick = () => {
+    focusBody('sun');
+    setSelectedBody('sun');
+  };
+
+  return (
+    <group position={position}>
+      {/* Point light — illuminates all planets from Sun's actual scene position */}
+      <pointLight
+        intensity={3.5}
+        color="#fff8e7"
+        distance={0}   // 0 = infinite range
+        decay={2}      // physically-based 1/r² falloff
+      />
+
+      {/* Sun surface — emissive, independent of scene lighting */}
+      <Sphere args={[radius, 48, 48]} onClick={handleClick}>
+        <meshStandardMaterial
+          map={sunTex}
+          emissiveMap={sunTex}
+          emissive={new THREE.Color(1.0, 0.65, 0.1)}
+          emissiveIntensity={2.0}
+          roughness={1}
+          metalness={0}
+        />
+      </Sphere>
+
+      {/* Outer corona glow layer */}
+      <Sphere args={[coronaRadius, 32, 32]}>
+        <primitive object={coronaMaterial} attach="material" />
+      </Sphere>
+    </group>
+  );
+}
