@@ -11,10 +11,7 @@ import type { BodyConfig } from '../../data/bodies';
 // J2000.0 epoch in Unix ms
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
 
-// ── Cloud layer as a child component ─────────────────────────────────────────
-// React's Rules of Hooks prohibit calling useTexture conditionally at the parent
-// level. Extracting clouds into a dedicated component lets us conditionally
-// RENDER the component (legal) rather than conditionally CALL a hook (illegal).
+// ── Cloud layer ───────────────────────────────────────────────────────────────
 interface CloudLayerProps {
   texturePath: string;
   radius: number;
@@ -39,6 +36,67 @@ function CloudLayer({ texturePath, radius, rotationRate }: CloudLayerProps) {
         depthWrite={false}
         blending={THREE.NormalBlending}
       />
+    </Sphere>
+  );
+}
+
+// ── Night lights layer (city lights / thermal on dark hemisphere) ─────────────
+// Uses additive blending + sun-dot mask so lights only appear on the night side.
+interface NightLayerProps {
+  texturePath: string;
+  radius: number;
+  sunWorldPos: THREE.Vector3;
+  planetWorldPos: THREE.Vector3;
+}
+function NightLayer({ texturePath, radius, sunWorldPos, planetWorldPos }: NightLayerProps) {
+  const ref = useRef<THREE.ShaderMaterial>(null);
+  const tex = useTexture(texturePath);
+
+  const material = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: {
+      uNightMap:      { value: null },
+      uSunDirection:  { value: new THREE.Vector3() },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      void main() {
+        vUv = uv;
+        vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uNightMap;
+      uniform vec3 uSunDirection;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      void main() {
+        // Mask: visible only where surface faces away from Sun
+        float sunDot = dot(normalize(vWorldNormal), normalize(uSunDirection));
+        float nightFactor = clamp(-sunDot * 5.0, 0.0, 1.0);
+        vec4 nightTex = texture2D(uNightMap, vUv);
+        gl_FragColor = vec4(nightTex.rgb * nightFactor * 2.5, nightFactor * 0.95);
+      }
+    `,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+  }), []);
+
+  // Wire texture once ready
+  useMemo(() => { material.uniforms.uNightMap.value = tex; }, [tex, material]);
+
+  useFrame(() => {
+    if (!ref.current) return;
+    // Sun direction in world space: from planet toward Sun
+    ref.current.uniforms.uSunDirection.value
+      .copy(sunWorldPos).sub(planetWorldPos).normalize();
+  });
+
+  return (
+    <Sphere args={[radius * 1.002, 48, 48]}>
+      <primitive object={material} ref={ref} attach="material" />
     </Sphere>
   );
 }
@@ -71,18 +129,18 @@ function PlanetSurface({ texturePath, radius, rotationRate, onClick }: PlanetSur
 interface PlanetProps {
   config: BodyConfig;
   position: THREE.Vector3;
+  sunWorldPos?: THREE.Vector3;  // required for night lights; optional for other planets
 }
 
-export function Planet({ config, position }: PlanetProps) {
+export function Planet({ config, position, sunWorldPos }: PlanetProps) {
   const { scaleMode } = useSimulationStore();
   const { focusBody } = useCameraStore();
   const { setSelectedBody } = useUIStore();
 
   const radius = radius_to_scene(config.radiusKm, scaleMode);
-  // rotationPeriodS can be negative (retrograde) — Math.PI*2 / negative = negative rate (correct)
   const rotationRate = (2 * Math.PI) / config.rotationPeriodS;
 
-  // Atmosphere glow — color from config
+  // Atmosphere glow
   const [ar, ag, ab] = config.atmosColor;
   const atmosphereMaterial = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
@@ -123,12 +181,21 @@ export function Planet({ config, position }: PlanetProps) {
         onClick={handleClick}
       />
 
-      {/* Clouds — only rendered for bodies that have a clouds texture */}
       {config.textures.clouds && (
         <CloudLayer
           texturePath={config.textures.clouds}
           radius={radius}
           rotationRate={rotationRate}
+        />
+      )}
+
+      {/* Night lights — only when night texture + sun position are provided */}
+      {config.textures.night && sunWorldPos && (
+        <NightLayer
+          texturePath={config.textures.night}
+          radius={radius}
+          sunWorldPos={sunWorldPos}
+          planetWorldPos={position}
         />
       )}
 

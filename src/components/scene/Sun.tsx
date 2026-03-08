@@ -65,13 +65,10 @@ export function Sun({ position }: SunProps) {
 
   return (
     <group position={position}>
-      {/* Point light — illuminates all planets from Sun's actual scene position */}
-      <pointLight
-        intensity={3.5}
-        color="#fff8e7"
-        distance={0}   // 0 = infinite range
-        decay={2}      // physically-based 1/r² falloff
-      />
+      {/* Planetary illumination comes from the DirectionalLight in SceneRoot,
+          which tracks this group's position each frame. No pointLight here
+          because decay=2 (1/r²) reduces intensity to ~0 at interplanetary
+          distances in Explore mode (~95 scene units). */}
 
       {/* Sun surface — emissive, independent of scene lighting */}
       <Sphere args={[radius, 48, 48]} onClick={handleClick}>

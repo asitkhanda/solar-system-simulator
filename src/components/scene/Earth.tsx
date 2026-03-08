@@ -6,8 +6,9 @@ import { BODIES } from '../../data/bodies';
 
 interface EarthProps {
   position: THREE.Vector3;
+  sunWorldPos?: THREE.Vector3;
 }
 
-export function Earth({ position }: EarthProps) {
-  return <Planet config={BODIES.earth} position={position} />;
+export function Earth({ position, sunWorldPos }: EarthProps) {
+  return <Planet config={BODIES.earth} position={position} sunWorldPos={sunWorldPos} />;
 }

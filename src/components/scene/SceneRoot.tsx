@@ -8,6 +8,7 @@ import { Moon } from './Moon';
 import { Sun } from './Sun';
 import { Planet } from './Planet';
 import { Starfield } from './Starfield';
+import { OrbitPaths } from './OrbitPaths';
 import { useSimulationStore } from '../../store/simulationStore';
 import { useCameraStore } from '../../store/cameraStore';
 import { useSimulationTick } from '../../hooks/useSimulation';
@@ -31,6 +32,7 @@ function SolarScene() {
   const { scaleMode } = useSimulationStore();
   useCameraStore(); // subscribe to re-render when target changes
   const orbitRef = useRef<any>(null);
+  const dirLightRef = useRef<THREE.DirectionalLight>(null);
   const prevTarget = useRef<string | null>(null);
   const { camera } = useThree();
 
@@ -39,7 +41,6 @@ function SolarScene() {
   const mercuryKm = useEphemeris({ bodyId: HORIZONS_IDS.MERCURY, keplerianElements: MERCURY_ELEMENTS });
   const venusKm   = useEphemeris({ bodyId: HORIZONS_IDS.VENUS,   keplerianElements: VENUS_ELEMENTS   });
   const marsKm    = useEphemeris({ bodyId: HORIZONS_IDS.MARS,    keplerianElements: MARS_ELEMENTS    });
-  // Moon Keplerian elements are geocentric → add Earth's heliocentric position
   const moonGeoKm = useEphemeris({ bodyId: HORIZONS_IDS.MOON,    keplerianElements: MOON_ELEMENTS    });
   const moonKm    = earthKm.clone().add(moonGeoKm);
 
@@ -49,6 +50,11 @@ function SolarScene() {
   const mercuryScene = icrf_to_scene(mercuryKm,  scaleMode, earthKm);
   const venusScene   = icrf_to_scene(venusKm,    scaleMode, earthKm);
   const marsScene    = icrf_to_scene(marsKm,     scaleMode, earthKm);
+
+  // Store sunScene in a ref so useFrame can access the latest value without
+  // creating a new closure each render
+  const sunSceneRef = useRef(sunScene);
+  sunSceneRef.current = sunScene;
 
   const earthToMoon = moonScene.clone().normalize();
 
@@ -63,6 +69,12 @@ function SolarScene() {
   };
 
   useFrame(() => {
+    // ── Directional light tracks Sun position every frame ─────────────────
+    // DirectionalLight shines FROM its position TOWARD its target (default: origin=Earth).
+    // This gives correct day/night shading on all planets with no distance falloff.
+    dirLightRef.current?.position.copy(sunSceneRef.current);
+
+    // ── Camera focus logic ────────────────────────────────────────────────
     if (!orbitRef.current) return;
 
     const currentTarget = useCameraStore.getState().target ?? 'earth';
@@ -92,17 +104,29 @@ function SolarScene() {
 
   return (
     <>
-      {/* Very dim ambient — primary light comes from the Sun's pointLight */}
-      <ambientLight intensity={0.025} color="#080d20" />
+      {/* Very dim ambient — stars/zodiacal light approximation */}
+      <ambientLight intensity={0.02} color="#080d20" />
+
+      {/* Primary illumination: DirectionalLight from Sun's actual scene position.
+          Parallel rays = correct for interplanetary distances. Target defaults to
+          (0,0,0) = Earth, so all planets receive light from the correct direction. */}
+      <directionalLight
+        ref={dirLightRef}
+        intensity={2.2}
+        color="#fff8e7"
+      />
 
       <Suspense fallback={null}>
         <Sun      position={sunScene}     />
-        <Earth    position={EARTH_SCENE}  />
+        <Earth    position={EARTH_SCENE}  sunWorldPos={sunScene} />
         <Moon     position={moonScene}    earthDirection={earthToMoon} />
         <Planet   config={BODIES.mercury} position={mercuryScene} />
         <Planet   config={BODIES.venus}   position={venusScene}   />
         <Planet   config={BODIES.mars}    position={marsScene}    />
       </Suspense>
+
+      {/* Faint orbit ellipses — heliocentric, floating-origin adjusted each frame */}
+      <OrbitPaths earthKm={earthKm} />
 
       <Starfield />
 
@@ -137,7 +161,8 @@ export function SceneRoot() {
         toneMappingExposure: 1.0,
         outputColorSpace: THREE.SRGBColorSpace,
       }}
-      camera={{ position: [0, 0.8, 3], fov: 60, near: 0.001, far: 5000 }}
+      // Elevated overview: see Earth in foreground + Sun + inner planet orbits
+      camera={{ position: [0, 60, 100], fov: 60, near: 0.001, far: 5000 }}
       style={{ background: '#000008', width: '100%', height: '100%' }}
       dpr={[1, 2]}
     >

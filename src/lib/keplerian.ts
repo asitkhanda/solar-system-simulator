@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AU_KM } from './constants';
 
 /**
  * Keplerian orbital elements (J2000 epoch, heliocentric)
@@ -125,6 +126,38 @@ export const MARS_ELEMENTS: KeplerianElements = {
   omega: 286.53, Omega: 49.57854, M0: 19.34478,
   n: 0.52402068, epoch: 2451545.0,
 };
+
+/**
+ * Compute all points along an orbital ellipse in heliocentric ecliptic km.
+ * Used to render faint orbit path rings. For geocentric orbits (Moon),
+ * pass geocentric=true and the result is in geocentric km.
+ */
+export function computeOrbitKm(
+  elements: KeplerianElements,
+  nPoints = 256,
+): THREE.Vector3[] {
+  const { a, e, i, omega, Omega } = elements;
+  const DEG = Math.PI / 180;
+  const cosO = Math.cos(Omega * DEG), sinO = Math.sin(Omega * DEG);
+  const cosw = Math.cos(omega * DEG), sinw = Math.sin(omega * DEG);
+  const cosi = Math.cos(i * DEG), sini = Math.sin(i * DEG);
+
+  const points: THREE.Vector3[] = [];
+  for (let k = 0; k < nPoints; k++) {
+    const nu = (2 * Math.PI * k) / nPoints;
+    const r = (a * (1 - e * e)) / (1 + e * Math.cos(nu)); // AU
+    const xOrb = r * Math.cos(nu);
+    const yOrb = r * Math.sin(nu);
+
+    // Rotate to heliocentric ecliptic frame (same as computePosition)
+    const x = (cosO * cosw - sinO * sinw * cosi) * xOrb + (-cosO * sinw - sinO * cosw * cosi) * yOrb;
+    const y = (sinO * cosw + cosO * sinw * cosi) * xOrb + (-sinO * sinw + cosO * cosw * cosi) * yOrb;
+    const z = sinw * sini * xOrb + cosw * sini * yOrb;
+
+    points.push(new THREE.Vector3(x * AU_KM, y * AU_KM, z * AU_KM));
+  }
+  return points;
+}
 
 /**
  * Compute Moon's geocentric position (AU) at given Julian Date.

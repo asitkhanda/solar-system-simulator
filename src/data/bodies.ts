@@ -27,6 +27,7 @@ export interface BodyConfig {
   textures: {
     map: string;
     clouds?: string;
+    night?: string;   // city lights / thermal — shown on dark hemisphere
   };
   info: {
     mass: string;
@@ -117,6 +118,7 @@ export const BODIES: Record<string, BodyConfig> = {
     textures: {
       map: '/textures/earth/albedo-8k.jpg',
       clouds: '/textures/earth/clouds-4k.png',
+      night: '/textures/earth/nightlights-4k.jpg',
     },
     info: {
       mass: '5.972 × 10²⁴ kg',
