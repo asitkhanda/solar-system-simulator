@@ -106,6 +106,26 @@ export function computePosition(
   return new THREE.Vector3(x, y, z);
 }
 
+// ── Inner planets — J2000 mean elements (JPL Solar System Dynamics) ──────────
+
+export const MERCURY_ELEMENTS: KeplerianElements = {
+  a: 0.38709927, e: 0.20563593, i: 7.00497902,
+  omega: 29.12703, Omega: 48.33076, M0: 174.79253,
+  n: 4.09233445, epoch: 2451545.0,
+};
+
+export const VENUS_ELEMENTS: KeplerianElements = {
+  a: 0.72333566, e: 0.00677672, i: 3.39467605,
+  omega: 54.92788, Omega: 76.67984, M0: 50.37138,
+  n: 1.60213034, epoch: 2451545.0,
+};
+
+export const MARS_ELEMENTS: KeplerianElements = {
+  a: 1.52366231, e: 0.09339410, i: 1.84969142,
+  omega: 286.53, Omega: 49.57854, M0: 19.34478,
+  n: 0.52402068, epoch: 2451545.0,
+};
+
 /**
  * Compute Moon's geocentric position (AU) at given Julian Date.
  */

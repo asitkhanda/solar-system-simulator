@@ -31,21 +31,45 @@ export const HORIZONS_IDS = {
 
 // Physical body data (radius in km, mass in kg)
 export const BODY_DATA = {
-  SUN: { radius: 696_000, mass: 1.989e30 },
-  EARTH: { radius: 6_371, mass: 5.972e24 },
-  MOON: { radius: 1_737, mass: 7.342e22 },
-  MARS: { radius: 3_389.5, mass: 6.39e23 },
+  SUN:     { radius: 696_000,   mass: 1.989e30 },
+  MERCURY: { radius: 2_439.7,   mass: 3.301e23 },
+  VENUS:   { radius: 6_051.8,   mass: 4.867e24 },
+  EARTH:   { radius: 6_371,     mass: 5.972e24 },
+  MOON:    { radius: 1_737,     mass: 7.342e22 },
+  MARS:    { radius: 3_389.5,   mass: 6.39e23  },
 } as const;
 
-// Earth axial tilt in radians
-export const EARTH_AXIAL_TILT = 23.44 * (Math.PI / 180);
+// Sidereal rotation period in seconds (negative = retrograde)
+export const ROTATION_PERIODS_S: Record<string, number> = {
+  SUN:     25.38 * 24 * 3600,        // ~25 day equatorial period
+  MERCURY: 58.646 * 24 * 3600,       // 58.6 days
+  VENUS:   -(243.0185 * 24 * 3600),  // retrograde, 243 days
+  EARTH:   86164.1,                   // 23h 56m 4.1s
+  MOON:    27.321661 * 24 * 3600,
+  MARS:    88642.663,                 // 24h 37m 22s
+};
 
-// Moon sidereal period in days
+// Axial tilts in radians (applied as Z rotation at group level)
+export const AXIAL_TILTS: Record<string, number> = {
+  SUN:     7.25  * (Math.PI / 180),
+  MERCURY: 0.034 * (Math.PI / 180),
+  VENUS:   177.4 * (Math.PI / 180),  // effectively upside-down
+  EARTH:   23.44 * (Math.PI / 180),
+  MOON:    6.68  * (Math.PI / 180),
+  MARS:    25.19 * (Math.PI / 180),
+};
+
+// Atmosphere glow color [r, g, b] (0–1) for the limb shader
+export const ATMOSPHERE_COLORS: Record<string, [number, number, number]> = {
+  SUN:     [1.0,  0.7,  0.2],  // golden corona
+  MERCURY: [0.25, 0.25, 0.25], // almost no atmosphere
+  VENUS:   [0.9,  0.8,  0.5],  // thick yellowish SO₂ clouds
+  EARTH:   [0.25, 0.55, 1.0],  // blue Rayleigh
+  MOON:    [0.2,  0.2,  0.2],  // negligible
+  MARS:    [0.8,  0.4,  0.2],  // reddish dust haze
+};
+
+// Legacy — kept for any existing references
+export const EARTH_AXIAL_TILT = AXIAL_TILTS.EARTH;
 export const MOON_SIDEREAL_PERIOD_DAYS = 27.321661;
-
-// Cloud layer rotation speed (radians per simulated second at 1x speed)
-// 360° / (24h * 3600s) ≈ 7.27e-5 rad/s, slightly faster for visual interest
-export const CLOUD_ROTATION_SPEED = 0.00008;
-
-// Scene background color (deep space)
 export const SPACE_COLOR = '#000005';
