@@ -34,8 +34,8 @@ export default function App() {
 
         {/* Keyboard hints — bottom left */}
         <div className="absolute bottom-4 left-4 text-white/30 text-xs font-mono space-y-0.5 pointer-events-none">
-          <div>E — Focus Earth</div>
-          <div>M — Focus Moon</div>
+          <div>S — Sun &nbsp; 1–4 — Planets</div>
+          <div>E — Earth &nbsp; M — Moon</div>
           <div>Space — Play/Pause</div>
           <div>T — Toggle Scale</div>
           <div>[ / ] — Speed</div>
@@ -47,7 +47,7 @@ export default function App() {
           <div className="text-white/80 text-sm font-light tracking-widest uppercase">
             Solar System
           </div>
-          <div className="text-white/30 text-xs">Phase 1 · Earth–Moon System</div>
+          <div className="text-white/30 text-xs">Phase 2 · Inner Solar System</div>
         </div>
       </div>
     </div>

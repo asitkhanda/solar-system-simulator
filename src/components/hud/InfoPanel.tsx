@@ -1,38 +1,15 @@
 import { useUIStore } from '../../store/uiStore';
 import { useCameraStore } from '../../store/cameraStore';
-
-const BODY_INFO = {
-  earth: {
-    name: 'Earth',
-    type: 'Terrestrial Planet',
-    radius: '6,371 km',
-    mass: '5.972 × 10²⁴ kg',
-    dayLength: '23h 56m',
-    distanceFromSun: '1.000 AU',
-    moons: '1',
-    description: 'The third planet from the Sun and the only known astronomical object to harbor life.',
-    color: '#4a90d9',
-  },
-  moon: {
-    name: 'Moon',
-    type: 'Natural Satellite',
-    radius: '1,737 km',
-    mass: '7.342 × 10²² kg',
-    dayLength: '27.3 days',
-    distanceFromSun: '~1.000 AU',
-    distanceFromEarth: '384,400 km (avg)',
-    description: "Earth's only natural satellite and the fifth largest moon in the solar system.",
-    color: '#b0b0b0',
-  },
-} as const;
+import { BODIES } from '../../data/bodies';
 
 export function InfoPanel() {
   const { selectedBody, setSelectedBody } = useUIStore();
   const { focusBody } = useCameraStore();
 
-  if (!selectedBody || !(selectedBody in BODY_INFO)) return null;
+  if (!selectedBody || !(selectedBody in BODIES)) return null;
 
-  const info = BODY_INFO[selectedBody as keyof typeof BODY_INFO];
+  const cfg = BODIES[selectedBody];
+  const { info } = cfg;
 
   return (
     <div className="bg-black/80 border border-white/10 backdrop-blur-md rounded-xl
@@ -45,8 +22,8 @@ export function InfoPanel() {
             style={{ backgroundColor: info.color }}
           />
           <div>
-            <h2 className="text-sm font-bold leading-none">{info.name}</h2>
-            <p className="text-xs text-white/50 mt-0.5">{info.type}</p>
+            <h2 className="text-sm font-bold leading-none">{cfg.name}</h2>
+            <p className="text-xs text-white/50 mt-0.5">{cfg.type}</p>
           </div>
         </div>
         <button
@@ -64,11 +41,13 @@ export function InfoPanel() {
 
       {/* Stats */}
       <div className="space-y-1.5">
-        <Stat label="Radius" value={info.radius} />
+        <Stat label="Radius" value={`${cfg.radiusKm.toLocaleString()} km`} />
         <Stat label="Mass" value={info.mass} />
         <Stat label="Day Length" value={info.dayLength} />
-        {'distanceFromEarth' in info && (
-          <Stat label="Dist. from Earth" value={(info as any).distanceFromEarth} />
+        <Stat label="Orbital Period" value={info.orbitalPeriod} />
+        <Stat label="Dist. from Sun" value={info.distanceFromSun} />
+        {info.moons !== undefined && (
+          <Stat label="Moons" value={info.moons} />
         )}
       </div>
 
