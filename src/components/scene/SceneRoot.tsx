@@ -1,5 +1,5 @@
 import { Suspense, useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import * as THREE from 'three';
@@ -10,57 +10,88 @@ import { useSimulationStore } from '../../store/simulationStore';
 import { useCameraStore } from '../../store/cameraStore';
 import { useSimulationTick } from '../../hooks/useSimulation';
 import { useEphemeris } from '../../hooks/useEphemeris';
-import { icrf_to_scene } from '../../lib/coordinates';
+import { icrf_to_scene, radius_to_scene } from '../../lib/coordinates';
 import { EARTH_ELEMENTS, MOON_ELEMENTS } from '../../lib/keplerian';
-import { HORIZONS_IDS } from '../../lib/constants';
+import { HORIZONS_IDS, BODY_DATA } from '../../lib/constants';
 
-// Earth is always the floating origin — placed at scene (0,0,0)
+// Earth is always the floating origin
 const EARTH_SCENE = new THREE.Vector3(0, 0, 0);
-// Sun direction for lighting (simplified: sun to the +X side)
-const SUN_POSITION = new THREE.Vector3(200, 50, 0);
+const SUN_POSITION = new THREE.Vector3(200, 30, 0);
 
-/** Inner scene — drives simulation and renders bodies */
+/** Camera view distances (in scene units) relative to body surface */
+const FOCUS_DISTANCES: Record<string, number> = {
+  earth: 1.2,   // multiple of body radius
+  moon: 8,
+};
+
 function SolarScene() {
   useSimulationTick();
 
   const { scaleMode } = useSimulationStore();
-  const { target } = useCameraStore();
+  useCameraStore(); // subscribe for re-renders when target changes
   const orbitRef = useRef<any>(null);
+  const prevTarget = useRef<string | null>(null);
+  const { camera } = useThree();
 
-  // Fetch ephemeris positions in km (ICRF heliocentric)
+  // Fetch ephemeris positions
   const earthKm = useEphemeris({
     bodyId: HORIZONS_IDS.EARTH,
     keplerianElements: EARTH_ELEMENTS,
   });
 
-  const moonKm = useEphemeris({
+  // Moon Keplerian elements are geocentric → add earthKm to make heliocentric
+  const moonGeocentricKm = useEphemeris({
     bodyId: HORIZONS_IDS.MOON,
     keplerianElements: MOON_ELEMENTS,
   });
+  const moonHeliocentricKm = earthKm.clone().add(moonGeocentricKm);
+  const moonScene = icrf_to_scene(moonHeliocentricKm, scaleMode, earthKm);
 
-  // Floating origin: Earth is always at (0,0,0)
-  // Moon position is relative to Earth
-  const moonScene = icrf_to_scene(moonKm, scaleMode, earthKm);
-
-  // Direction from Moon to Earth (for tidal lock)
   const earthToMoon = moonScene.clone().normalize();
 
-  // Smooth camera target tracking
   useFrame(() => {
     if (!orbitRef.current) return;
-    const targetPos = target === 'moon' ? moonScene : EARTH_SCENE;
-    orbitRef.current.target.lerp(targetPos, 0.05);
+
+    const currentTarget = useCameraStore.getState().target;
+    const targetPos = currentTarget === 'moon' ? moonScene : EARTH_SCENE;
+
+    // Smooth orbit-target tracking while body moves
+    orbitRef.current.target.lerp(targetPos, 0.06);
+
+    // When focus target CHANGES: snap camera to a good view position
+    if (prevTarget.current !== currentTarget) {
+      prevTarget.current = currentTarget;
+
+      const bodyRadius = currentTarget === 'moon'
+        ? radius_to_scene(BODY_DATA.MOON.radius, scaleMode)
+        : radius_to_scene(BODY_DATA.EARTH.radius, scaleMode);
+
+      const multiplier = FOCUS_DISTANCES[currentTarget ?? 'earth'] ?? 5;
+      const viewDist = bodyRadius * multiplier;
+
+      // Compute camera offset: maintain current direction but set distance
+      const dir = camera.position.clone().sub(orbitRef.current.target).normalize();
+      if (dir.length() < 0.001) dir.set(0, 0.3, 1).normalize();
+
+      camera.position.copy(targetPos).addScaledVector(dir, viewDist * 6);
+      orbitRef.current.target.copy(targetPos);
+      orbitRef.current.update();
+    }
   });
 
   return (
     <>
-      {/* Sun lighting from the side */}
-      <ambientLight intensity={0.08} color="#1a2040" />
+      <ambientLight intensity={0.04} color="#0d1530" />
       <directionalLight
         position={SUN_POSITION}
-        intensity={2.0}
+        intensity={2.2}
         color="#fffaf0"
         castShadow={false}
+      />
+      <directionalLight
+        position={[-100, -20, 0]}
+        intensity={0.04}
+        color="#3060a0"
       />
 
       <Suspense fallback={null}>
@@ -76,7 +107,7 @@ function SolarScene() {
         dampingFactor={0.08}
         rotateSpeed={0.5}
         zoomSpeed={1.2}
-        minDistance={0.01}
+        minDistance={0.005}
         maxDistance={1000}
       />
 
@@ -92,7 +123,6 @@ function SolarScene() {
   );
 }
 
-/** Root canvas */
 export function SceneRoot() {
   return (
     <Canvas
@@ -102,8 +132,7 @@ export function SceneRoot() {
         toneMappingExposure: 1.2,
         outputColorSpace: THREE.SRGBColorSpace,
       }}
-      // Camera starts above and to the side of Earth, looking at origin
-      camera={{ position: [0, 1.5, 4], fov: 60, near: 0.001, far: 2000 }}
+      camera={{ position: [0, 0.8, 3], fov: 60, near: 0.001, far: 2000 }}
       style={{ background: '#000008', width: '100%', height: '100%' }}
       dpr={[1, 2]}
     >

@@ -13,58 +13,72 @@ interface UseEphemerisOptions {
 
 /**
  * Returns the current interpolated position (km, ICRF) for a body.
- * Prefetches ±60 min of data on mount; background-refetches every 30s.
- * Falls back to Keplerian computation if Horizons is unavailable.
+ * Prefetches ±60 min of data on mount. Falls back to Keplerian if API unavailable.
+ *
+ * Rate-limiting: after a failed fetch, backs off for 5 minutes before retrying.
+ * This prevents log spam when running locally without the Vercel proxy.
  */
 export function useEphemeris({ bodyId, keplerianElements }: UseEphemerisOptions): THREE.Vector3 {
   const simTime = useSimulationStore((s) => s.simTime);
   const [samples, setSamples] = useState<PositionSample[]>([]);
   const [useFallback, setUseFallback] = useState(false);
-  const fetchTimer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const lastFetchTime = useRef<Date | null>(null);
+
+  // Track when we last fetched (ms since epoch) and whether we're in backoff
+  const lastFetchAt = useRef<number>(0);
+  const backoffUntil = useRef<number>(0);
+  const BACKOFF_MS = 5 * 60 * 1000;    // 5 min backoff after failure
+  const WINDOW_MS = 60 * 60 * 1000;    // 60 min prefetch window
 
   const fetchWindow = async (centerDate: Date) => {
-    const start = new Date(centerDate.getTime() - 60 * 60 * 1000);
-    const stop = new Date(centerDate.getTime() + 60 * 60 * 1000);
+    const now = Date.now();
+    if (now < backoffUntil.current) return; // still in backoff
+
+    lastFetchAt.current = now;
+
+    const start = new Date(centerDate.getTime() - WINDOW_MS);
+    const stop  = new Date(centerDate.getTime() + WINDOW_MS);
     const result = await fetchPositions(bodyId, start, stop, 5);
+
     if (result.length > 0) {
       setSamples(result);
       setUseFallback(false);
+      backoffUntil.current = 0;
     } else {
+      // Back off — don't hammer a failing endpoint
+      backoffUntil.current = now + BACKOFF_MS;
       setUseFallback(true);
     }
   };
 
-  // Prefetch when simTime jumps more than 30 min from last fetch
+  // Initial fetch on mount
   useEffect(() => {
-    const shouldFetch =
-      !lastFetchTime.current ||
-      Math.abs(simTime.getTime() - lastFetchTime.current.getTime()) > 30 * 60 * 1000;
+    fetchWindow(new Date());
+    // Retry once per window (only matters after backoff expires)
+    const timer = setInterval(() => {
+      if (Date.now() >= backoffUntil.current) fetchWindow(new Date());
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [bodyId]);
 
-    if (shouldFetch) {
-      lastFetchTime.current = simTime;
+  // Refetch when simTime jumps far outside current cached window
+  const lastSimFetchAt = useRef<Date | null>(null);
+  useEffect(() => {
+    if (!lastSimFetchAt.current) { lastSimFetchAt.current = simTime; return; }
+    const gapMs = Math.abs(simTime.getTime() - lastSimFetchAt.current.getTime());
+    if (gapMs > WINDOW_MS * 0.75) {
+      lastSimFetchAt.current = simTime;
       fetchWindow(simTime);
     }
   }, [simTime]);
 
-  // Initial fetch and background refresh every 30s
-  useEffect(() => {
-    fetchWindow(new Date());
-    fetchTimer.current = setInterval(() => fetchWindow(new Date()), 30_000);
-    return () => {
-      if (fetchTimer.current) clearInterval(fetchTimer.current);
-    };
-  }, [bodyId]);
-
+  // Compute current position at simTime
   const jd = date_to_jd(simTime);
 
-  // Use interpolated Horizons data if available
   if (!useFallback && samples.length > 0) {
     const pos = interpolatePosition(samples, jd);
     if (pos) return pos;
   }
 
-  // Keplerian fallback: returns AU, convert to km
-  const auPos = computePosition(keplerianElements, jd);
-  return auPos.multiplyScalar(AU_KM);
+  // Keplerian fallback: AU → km
+  return computePosition(keplerianElements, jd).multiplyScalar(AU_KM);
 }
