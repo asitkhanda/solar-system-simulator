@@ -5,75 +5,86 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { Earth } from './Earth';
 import { Moon } from './Moon';
+import { Sun } from './Sun';
+import { Planet } from './Planet';
 import { Starfield } from './Starfield';
 import { useSimulationStore } from '../../store/simulationStore';
 import { useCameraStore } from '../../store/cameraStore';
 import { useSimulationTick } from '../../hooks/useSimulation';
 import { useEphemeris } from '../../hooks/useEphemeris';
 import { icrf_to_scene, radius_to_scene } from '../../lib/coordinates';
-import { EARTH_ELEMENTS, MOON_ELEMENTS } from '../../lib/keplerian';
-import { HORIZONS_IDS, BODY_DATA } from '../../lib/constants';
+import {
+  EARTH_ELEMENTS, MOON_ELEMENTS,
+  MERCURY_ELEMENTS, VENUS_ELEMENTS, MARS_ELEMENTS,
+} from '../../lib/keplerian';
+import { HORIZONS_IDS } from '../../lib/constants';
+import { BODIES } from '../../data/bodies';
 
-// Earth is always the floating origin
+// Earth is always the floating origin — scene position (0,0,0)
 const EARTH_SCENE = new THREE.Vector3(0, 0, 0);
-const SUN_POSITION = new THREE.Vector3(200, 30, 0);
-
-/** Camera view distances (in scene units) relative to body surface */
-const FOCUS_DISTANCES: Record<string, number> = {
-  earth: 1.2,   // multiple of body radius
-  moon: 8,
-};
+// Sun is at the heliocentric origin (km)
+const SUN_ORIGIN_KM = new THREE.Vector3(0, 0, 0);
 
 function SolarScene() {
   useSimulationTick();
 
   const { scaleMode } = useSimulationStore();
-  useCameraStore(); // subscribe for re-renders when target changes
+  useCameraStore(); // subscribe to re-render when target changes
   const orbitRef = useRef<any>(null);
   const prevTarget = useRef<string | null>(null);
   const { camera } = useThree();
 
-  // Fetch ephemeris positions
-  const earthKm = useEphemeris({
-    bodyId: HORIZONS_IDS.EARTH,
-    keplerianElements: EARTH_ELEMENTS,
-  });
+  // ── Ephemeris positions (km, ICRF heliocentric) ──────────────────────────
+  const earthKm   = useEphemeris({ bodyId: HORIZONS_IDS.EARTH,   keplerianElements: EARTH_ELEMENTS   });
+  const mercuryKm = useEphemeris({ bodyId: HORIZONS_IDS.MERCURY, keplerianElements: MERCURY_ELEMENTS });
+  const venusKm   = useEphemeris({ bodyId: HORIZONS_IDS.VENUS,   keplerianElements: VENUS_ELEMENTS   });
+  const marsKm    = useEphemeris({ bodyId: HORIZONS_IDS.MARS,    keplerianElements: MARS_ELEMENTS    });
+  // Moon Keplerian elements are geocentric → add Earth's heliocentric position
+  const moonGeoKm = useEphemeris({ bodyId: HORIZONS_IDS.MOON,    keplerianElements: MOON_ELEMENTS    });
+  const moonKm    = earthKm.clone().add(moonGeoKm);
 
-  // Moon Keplerian elements are geocentric → add earthKm to make heliocentric
-  const moonGeocentricKm = useEphemeris({
-    bodyId: HORIZONS_IDS.MOON,
-    keplerianElements: MOON_ELEMENTS,
-  });
-  const moonHeliocentricKm = earthKm.clone().add(moonGeocentricKm);
-  const moonScene = icrf_to_scene(moonHeliocentricKm, scaleMode, earthKm);
+  // ── Scene positions (floating origin = Earth) ────────────────────────────
+  const sunScene     = icrf_to_scene(SUN_ORIGIN_KM, scaleMode, earthKm);
+  const moonScene    = icrf_to_scene(moonKm,     scaleMode, earthKm);
+  const mercuryScene = icrf_to_scene(mercuryKm,  scaleMode, earthKm);
+  const venusScene   = icrf_to_scene(venusKm,    scaleMode, earthKm);
+  const marsScene    = icrf_to_scene(marsKm,     scaleMode, earthKm);
 
   const earthToMoon = moonScene.clone().normalize();
+
+  // Lookup table: target key → current scene position
+  const TARGET_POS: Record<string, THREE.Vector3> = {
+    sun:     sunScene,
+    mercury: mercuryScene,
+    venus:   venusScene,
+    earth:   EARTH_SCENE,
+    moon:    moonScene,
+    mars:    marsScene,
+  };
 
   useFrame(() => {
     if (!orbitRef.current) return;
 
-    const currentTarget = useCameraStore.getState().target;
-    const targetPos = currentTarget === 'moon' ? moonScene : EARTH_SCENE;
+    const currentTarget = useCameraStore.getState().target ?? 'earth';
+    const targetPos = TARGET_POS[currentTarget] ?? EARTH_SCENE;
 
-    // Smooth orbit-target tracking while body moves
+    // Smoothly track body as it moves
     orbitRef.current.target.lerp(targetPos, 0.06);
 
-    // When focus target CHANGES: snap camera to a good view position
+    // On focus change: reposition camera to a good view distance
     if (prevTarget.current !== currentTarget) {
       prevTarget.current = currentTarget;
 
-      const bodyRadius = currentTarget === 'moon'
-        ? radius_to_scene(BODY_DATA.MOON.radius, scaleMode)
-        : radius_to_scene(BODY_DATA.EARTH.radius, scaleMode);
+      const cfg = BODIES[currentTarget];
+      const bodyRadius = cfg
+        ? radius_to_scene(cfg.radiusKm, scaleMode)
+        : 0.5;
+      const mult = cfg?.focusMultiplier ?? 6;
 
-      const multiplier = FOCUS_DISTANCES[currentTarget ?? 'earth'] ?? 5;
-      const viewDist = bodyRadius * multiplier;
-
-      // Compute camera offset: maintain current direction but set distance
+      // Preserve approach direction, reset distance
       const dir = camera.position.clone().sub(orbitRef.current.target).normalize();
       if (dir.length() < 0.001) dir.set(0, 0.3, 1).normalize();
-
-      camera.position.copy(targetPos).addScaledVector(dir, viewDist * 6);
+      camera.position.copy(targetPos).addScaledVector(dir, bodyRadius * mult * 6);
       orbitRef.current.target.copy(targetPos);
       orbitRef.current.update();
     }
@@ -81,22 +92,16 @@ function SolarScene() {
 
   return (
     <>
-      <ambientLight intensity={0.04} color="#0d1530" />
-      <directionalLight
-        position={SUN_POSITION}
-        intensity={2.2}
-        color="#fffaf0"
-        castShadow={false}
-      />
-      <directionalLight
-        position={[-100, -20, 0]}
-        intensity={0.04}
-        color="#3060a0"
-      />
+      {/* Very dim ambient — primary light comes from the Sun's pointLight */}
+      <ambientLight intensity={0.025} color="#080d20" />
 
       <Suspense fallback={null}>
-        <Earth position={EARTH_SCENE} />
-        <Moon position={moonScene} earthDirection={earthToMoon} />
+        <Sun      position={sunScene}     />
+        <Earth    position={EARTH_SCENE}  />
+        <Moon     position={moonScene}    earthDirection={earthToMoon} />
+        <Planet   config={BODIES.mercury} position={mercuryScene} />
+        <Planet   config={BODIES.venus}   position={venusScene}   />
+        <Planet   config={BODIES.mars}    position={marsScene}    />
       </Suspense>
 
       <Starfield />
@@ -108,14 +113,14 @@ function SolarScene() {
         rotateSpeed={0.5}
         zoomSpeed={1.2}
         minDistance={0.005}
-        maxDistance={1000}
+        maxDistance={5000}
       />
 
       <EffectComposer>
         <Bloom
-          luminanceThreshold={0.5}
+          luminanceThreshold={0.35}
           luminanceSmoothing={0.9}
-          intensity={1.0}
+          intensity={1.4}
           mipmapBlur
         />
       </EffectComposer>
@@ -129,10 +134,10 @@ export function SceneRoot() {
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.2,
+        toneMappingExposure: 1.0,
         outputColorSpace: THREE.SRGBColorSpace,
       }}
-      camera={{ position: [0, 0.8, 3], fov: 60, near: 0.001, far: 2000 }}
+      camera={{ position: [0, 0.8, 3], fov: 60, near: 0.001, far: 5000 }}
       style={{ background: '#000008', width: '100%', height: '100%' }}
       dpr={[1, 2]}
     >
