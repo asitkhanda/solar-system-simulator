@@ -127,6 +127,38 @@ export const MARS_ELEMENTS: KeplerianElements = {
   n: 0.52402068, epoch: 2451545.0,
 };
 
+// ── Outer planets — J2000 mean elements (JPL Solar System Dynamics) ──────────
+
+export const JUPITER_ELEMENTS: KeplerianElements = {
+  a: 5.20288700, e: 0.04838624, i: 1.30439695,
+  omega: 14.72847983, Omega: 100.47390909, M0: 20.02008797,
+  n: 0.08308676, epoch: 2451545.0,
+};
+
+export const SATURN_ELEMENTS: KeplerianElements = {
+  a: 9.53667594, e: 0.05386179, i: 2.48599187,
+  omega: 92.59887831, Omega: 113.66242448, M0: 317.02004755,
+  n: 0.03344414, epoch: 2451545.0,
+};
+
+export const URANUS_ELEMENTS: KeplerianElements = {
+  a: 19.18916464, e: 0.04725744, i: 0.77263783,
+  omega: 170.95427630, Omega: 74.01692503, M0: 142.23810200,
+  n: 0.01172049, epoch: 2451545.0,
+};
+
+export const NEPTUNE_ELEMENTS: KeplerianElements = {
+  a: 30.06992276, e: 0.00859048, i: 1.77004347,
+  omega: 44.96476227, Omega: 131.78422574, M0: 256.22809693,
+  n: 0.00597922, epoch: 2451545.0,
+};
+
+export const PLUTO_ELEMENTS: KeplerianElements = {
+  a: 39.48211675, e: 0.24882730, i: 17.14001206,
+  omega: 224.06891629, Omega: 110.30393684, M0: 14.53027758,
+  n: 0.00396541, epoch: 2451545.0,
+};
+
 /**
  * Compute all points along an orbital ellipse in heliocentric ecliptic km.
  * Used to render faint orbit path rings. For geocentric orbits (Moon),

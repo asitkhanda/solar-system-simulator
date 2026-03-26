@@ -11,30 +11,35 @@ import type { BodyConfig } from '../../data/bodies';
 // J2000.0 epoch in Unix ms
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
 
+
 // ── Cloud layer ───────────────────────────────────────────────────────────────
 interface CloudLayerProps {
   texturePath: string;
   radius: number;
   rotationRate: number;
+  rotationOffset: number;
+  dimFactor: number;
 }
-function CloudLayer({ texturePath, radius, rotationRate }: CloudLayerProps) {
+function CloudLayer({ texturePath, radius, rotationRate, rotationOffset, dimFactor }: CloudLayerProps) {
   const ref = useRef<THREE.Mesh>(null);
   const tex = useTexture(texturePath);
+  const color = useMemo(() => new THREE.Color(dimFactor, dimFactor, dimFactor), [dimFactor]);
 
   useFrame(() => {
     const { simTime } = useSimulationStore.getState();
     const s = (simTime.getTime() - J2000_MS) / 1000;
-    if (ref.current) ref.current.rotation.y = rotationRate * s * 1.05;
+    if (ref.current) ref.current.rotation.y = rotationOffset + rotationRate * s * 1.05;
   });
 
   return (
-    <Sphere ref={ref} args={[radius * 1.008, 40, 40]}>
+    <Sphere ref={ref} args={[radius * 1.008, 32, 32]}>
       <meshLambertMaterial
         map={tex}
+        color={color}
         transparent
-        opacity={0.88}
+        opacity={0.75}
         depthWrite={false}
-        blending={THREE.NormalBlending}
+        blending={THREE.AdditiveBlending}
       />
     </Sphere>
   );
@@ -95,7 +100,7 @@ function NightLayer({ texturePath, radius, sunWorldPos, planetWorldPos }: NightL
   });
 
   return (
-    <Sphere args={[radius * 1.002, 48, 48]}>
+    <Sphere args={[radius * 1.002, 32, 32]}>
       <primitive object={material} ref={ref} attach="material" />
     </Sphere>
   );
@@ -106,21 +111,29 @@ interface PlanetSurfaceProps {
   texturePath: string;
   radius: number;
   rotationRate: number;
+  rotationOffset: number;
+  dimFactor: number;
   onClick: () => void;
 }
-function PlanetSurface({ texturePath, radius, rotationRate, onClick }: PlanetSurfaceProps) {
+function PlanetSurface({ texturePath, radius, rotationRate, rotationOffset, dimFactor, onClick }: PlanetSurfaceProps) {
   const ref = useRef<THREE.Mesh>(null);
   const { map } = useTexture({ map: texturePath });
+
+  // Dim the material color to compensate for log-compressed scene distances.
+  // In our scene, the PointLight decay=2 operates on scene-space distances which
+  // are logarithmically compressed, so outer planets receive far more light than
+  // they should. This color correction applies the real AU-based dimming.
+  const color = useMemo(() => new THREE.Color(dimFactor, dimFactor, dimFactor), [dimFactor]);
 
   useFrame(() => {
     const { simTime } = useSimulationStore.getState();
     const s = (simTime.getTime() - J2000_MS) / 1000;
-    if (ref.current) ref.current.rotation.y = rotationRate * s;
+    if (ref.current) ref.current.rotation.y = rotationOffset + rotationRate * s;
   });
 
   return (
-    <Sphere ref={ref} args={[radius, 48, 48]} onClick={onClick}>
-      <meshStandardMaterial map={map} roughness={0.9} metalness={0} />
+    <Sphere ref={ref} args={[radius, 36, 36]} onClick={onClick}>
+      <meshStandardMaterial map={map} color={color} roughness={0.9} metalness={0} />
     </Sphere>
   );
 }
@@ -130,15 +143,25 @@ interface PlanetProps {
   config: BodyConfig;
   position: THREE.Vector3;
   sunWorldPos?: THREE.Vector3;  // required for night lights; optional for other planets
+  distanceAU?: number;          // heliocentric distance — used for illumination correction
 }
 
-export function Planet({ config, position, sunWorldPos }: PlanetProps) {
+export function Planet({ config, position, sunWorldPos, distanceAU = 1 }: PlanetProps) {
   const { scaleMode } = useSimulationStore();
   const { focusBody } = useCameraStore();
   const { setSelectedBody } = useUIStore();
 
   const radius = radius_to_scene(config.radiusKm, scaleMode);
   const rotationRate = (2 * Math.PI) / config.rotationPeriodS;
+
+  // Illumination correction: Earth (1 AU) is the reference brightness.
+  // Inner planets (< 1 AU): dim with d^0.7 to counteract them being
+  //   disproportionately close to the Sun's pointLight in log-compressed scene space.
+  // Outer planets (> 1 AU): dim with 1/d^0.3 to compensate for scene distances
+  //   being compressed (pointLight delivers too much light).
+  const innerDim = Math.pow(Math.min(distanceAU, 1.0), 0.7);   // Mercury→0.51, Venus→0.80, Earth→1.0
+  const outerDim = 1.0 / Math.pow(Math.max(distanceAU, 1.0), 0.3); // Mars→0.88, Jupiter→0.62, Neptune→0.36
+  const dimFactor = innerDim * outerDim;
 
   // Atmosphere glow
   const [ar, ag, ab] = config.atmosColor;
@@ -178,6 +201,8 @@ export function Planet({ config, position, sunWorldPos }: PlanetProps) {
         texturePath={config.textures.map}
         radius={radius}
         rotationRate={rotationRate}
+        rotationOffset={config.rotationOffsetRad}
+        dimFactor={dimFactor}
         onClick={handleClick}
       />
 
@@ -186,6 +211,8 @@ export function Planet({ config, position, sunWorldPos }: PlanetProps) {
           texturePath={config.textures.clouds}
           radius={radius}
           rotationRate={rotationRate}
+          rotationOffset={config.rotationOffsetRad}
+          dimFactor={dimFactor}
         />
       )}
 

@@ -10,7 +10,16 @@ const SPEED_PRESETS = [
 ];
 
 export function TimeControls() {
-  const { simTime, speed, paused, setSimTime, setSpeed, togglePaused } = useSimulationStore();
+  // Subscribe to simTime rounded to nearest second (primitive) to avoid 60fps re-renders
+  const simTimeMs = useSimulationStore(
+    (s) => Math.round(s.simTime.getTime() / 1000) * 1000
+  );
+  const simTime = new Date(simTimeMs);
+  const speed = useSimulationStore((s) => s.speed);
+  const paused = useSimulationStore((s) => s.paused);
+  const setSimTime = useSimulationStore((s) => s.setSimTime);
+  const setSpeed = useSimulationStore((s) => s.setSpeed);
+  const togglePaused = useSimulationStore((s) => s.togglePaused);
 
   const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const d = new Date(e.target.value);

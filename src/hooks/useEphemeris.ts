@@ -9,6 +9,10 @@ import { AU_KM } from '../lib/constants';
 interface UseEphemerisOptions {
   bodyId: string;
   keplerianElements: KeplerianElements;
+  isSpacecraft?: boolean;
+  /** Approximate fallback position (ecliptic heliocentric km) for spacecraft
+   *  when Horizons API is unavailable. Ignored for planets. */
+  fallbackPositionKm?: THREE.Vector3;
 }
 
 /**
@@ -18,7 +22,7 @@ interface UseEphemerisOptions {
  * Rate-limiting: after a failed fetch, backs off for 5 minutes before retrying.
  * This prevents log spam when running locally without the Vercel proxy.
  */
-export function useEphemeris({ bodyId, keplerianElements }: UseEphemerisOptions): THREE.Vector3 {
+export function useEphemeris({ bodyId, keplerianElements, isSpacecraft, fallbackPositionKm }: UseEphemerisOptions): THREE.Vector3 {
   const simTime = useSimulationStore((s) => s.simTime);
   const [samples, setSamples] = useState<PositionSample[]>([]);
   const [useFallback, setUseFallback] = useState(false);
@@ -26,8 +30,11 @@ export function useEphemeris({ bodyId, keplerianElements }: UseEphemerisOptions)
   // Track when we last fetched (ms since epoch) and whether we're in backoff
   const lastFetchAt = useRef<number>(0);
   const backoffUntil = useRef<number>(0);
+  const lastKnownPos = useRef<THREE.Vector3 | null>(null);
   const BACKOFF_MS = 5 * 60 * 1000;    // 5 min backoff after failure
-  const WINDOW_MS = 60 * 60 * 1000;    // 60 min prefetch window
+  const WINDOW_MS = isSpacecraft
+    ? 7 * 24 * 60 * 60 * 1000           // 7 days for spacecraft (move slowly)
+    : 60 * 60 * 1000;                   // 60 min for planets
 
   const fetchWindow = async (centerDate: Date) => {
     const now = Date.now();
@@ -76,7 +83,15 @@ export function useEphemeris({ bodyId, keplerianElements }: UseEphemerisOptions)
 
   if (!useFallback && samples.length > 0) {
     const pos = interpolatePosition(samples, jd);
-    if (pos) return pos;
+    if (pos) {
+      lastKnownPos.current = pos.clone();
+      return pos;
+    }
+  }
+
+  // Spacecraft have no Keplerian fallback — return last known or approximate position
+  if (isSpacecraft) {
+    return lastKnownPos.current ?? fallbackPositionKm ?? new THREE.Vector3(0, 0, 0);
   }
 
   // Keplerian fallback: AU → km

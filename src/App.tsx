@@ -2,6 +2,7 @@ import { SceneRoot } from './components/scene/SceneRoot';
 import { TimeControls } from './components/hud/TimeControls';
 import { ScaleToggle } from './components/hud/ScaleToggle';
 import { InfoPanel } from './components/hud/InfoPanel';
+import { MissionTimeline } from './components/hud/MissionTimeline';
 import { useCameraKeyboard } from './hooks/useCamera';
 
 export default function App() {
@@ -32,14 +33,19 @@ export default function App() {
           <InfoPanel />
         </div>
 
+        {/* Mission Timeline — bottom center */}
+        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 pointer-events-auto max-w-[80vw]">
+          <MissionTimeline />
+        </div>
+
         {/* Keyboard hints — bottom left */}
         <div className="absolute bottom-4 left-4 text-white/30 text-xs font-mono space-y-0.5 pointer-events-none">
-          <div>S — Sun &nbsp; 1–4 — Planets</div>
-          <div>E — Earth &nbsp; M — Moon</div>
-          <div>Space — Play/Pause</div>
-          <div>T — Toggle Scale</div>
-          <div>[ / ] — Speed</div>
-          <div>Esc — Free Camera</div>
+          <div>S — Sun &nbsp; 1–4 — Inner Planets</div>
+          <div>5–8 — Outer Planets &nbsp; 9 — Pluto</div>
+          <div>E — Earth &nbsp; M — Moon &nbsp; C — Cycle Asteroids</div>
+          <div>V — Cycle Spacecraft</div>
+          <div>Space — Play/Pause &nbsp; T — Scale</div>
+          <div>[ / ] — Speed &nbsp; Esc — Free Camera</div>
         </div>
 
         {/* Title — top left */}
@@ -47,7 +53,7 @@ export default function App() {
           <div className="text-white/80 text-sm font-light tracking-widest uppercase">
             Solar System
           </div>
-          <div className="text-white/30 text-xs">Phase 2 · Inner Solar System</div>
+          <div className="text-white/30 text-xs">Phase 4 · Spacecraft + Missions</div>
         </div>
       </div>
     </div>

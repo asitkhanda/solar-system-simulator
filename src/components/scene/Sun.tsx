@@ -2,15 +2,22 @@ import { useRef, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useTexture, Sphere } from '@react-three/drei';
 import * as THREE from 'three';
-import { BODY_DATA } from '../../lib/constants';
+import { BODY_DATA, ROTATION_PERIODS_S } from '../../lib/constants';
 import { radius_to_scene } from '../../lib/coordinates';
 import { useSimulationStore } from '../../store/simulationStore';
 import { useCameraStore } from '../../store/cameraStore';
 import { useUIStore } from '../../store/uiStore';
 
+const SUN_EMISSIVE = new THREE.Color(1.0, 0.65, 0.1);
+
 interface SunProps {
   position: THREE.Vector3;
 }
+
+// J2000.0 epoch in Unix ms
+const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+// Sun's sidereal rotation rate (rad/s)
+const SUN_ROTATION_RATE = (2 * Math.PI) / ROTATION_PERIODS_S.SUN;
 
 export function Sun({ position }: SunProps) {
   const { scaleMode } = useSimulationStore();
@@ -18,6 +25,7 @@ export function Sun({ position }: SunProps) {
   const { setSelectedBody } = useUIStore();
 
   const timeRef = useRef(0);
+  const surfaceRef = useRef<THREE.Mesh>(null);
 
   const radius = radius_to_scene(BODY_DATA.SUN.radius, scaleMode);
   const coronaRadius = radius * 1.18;
@@ -56,6 +64,13 @@ export function Sun({ position }: SunProps) {
   useFrame((_, delta) => {
     timeRef.current += delta;
     coronaMaterial.uniforms.uTime.value = timeRef.current;
+
+    // Rotate sun surface based on simulation time
+    const { simTime } = useSimulationStore.getState();
+    const s = (simTime.getTime() - J2000_MS) / 1000;
+    if (surfaceRef.current) {
+      surfaceRef.current.rotation.y = SUN_ROTATION_RATE * s;
+    }
   });
 
   const handleClick = () => {
@@ -71,11 +86,11 @@ export function Sun({ position }: SunProps) {
           distances in Explore mode (~95 scene units). */}
 
       {/* Sun surface — emissive, independent of scene lighting */}
-      <Sphere args={[radius, 48, 48]} onClick={handleClick}>
+      <Sphere ref={surfaceRef} args={[radius, 32, 32]} onClick={handleClick}>
         <meshStandardMaterial
           map={sunTex}
           emissiveMap={sunTex}
-          emissive={new THREE.Color(1.0, 0.65, 0.1)}
+          emissive={SUN_EMISSIVE}
           emissiveIntensity={2.0}
           roughness={1}
           metalness={0}
